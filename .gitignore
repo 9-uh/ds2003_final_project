@@ -17,3 +17,5 @@ venv/
 _freeze/
 _site/
 .quarto/
+
+dashboard.html
