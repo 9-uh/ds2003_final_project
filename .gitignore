@@ -1,0 +1,19 @@
+# Ignore all raw data files by default
+*.csv
+*.tsv
+*.parquet
+*.zip
+
+# Allow ONLY your small, pre-aggregated dashboard CSVs in data/
+!data/*.csv
+
+# Ignore OS, Python, and Quarto clutter
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+_freeze/
+_site/
+.quarto/
