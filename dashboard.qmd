@@ -395,3 +395,11 @@ _ = fig.update_yaxes(
 
 fig
 ```
+
+## Row {height="260px"}
+
+::: {.card title="Key Takeaways: What Drives Arrest Likelihood?"}
+* **Enforcement-driven crimes drive the highest arrest rates:** Offenses typically discovered directly by officers in the act—such as **Prostitution (99.6%)**, **Narcotics (99.4%)**, **Gambling (99.3%)**, and **Liquor Law Violations (99.0%)**—almost always result in an arrest, because the arrest itself is usually what generates the police report.
+* **High-volume property crimes rarely end in an arrest:** Property offenses account for over half of all reported incidents (4.28M), yet only **12.1%** lead to an arrest—dropping as low as **5.7%** for **Burglary**, **6.5%** for **Criminal Damage**, and **7.5%** for **Motor Vehicle Theft**, where suspects are rarely on scene when police arrive.
+* **The Domestic vs. Non-Domestic gap flips when you filter by category:** Across all 32 crime types combined, non-domestic incidents appear more likely to end in an arrest (**26.4% vs. 19.2%**). However, that overall gap is heavily skewed by proactive "Other" crimes like Narcotics (99.4% arrest rate, >99.9% non-domestic). Click **"Only violent"** in the filter above to see the pattern reverse: for violent crimes, **domestic incidents have a higher arrest rate than non-domestic ones (22.0% vs. 18.3%)**.
+:::
