@@ -601,11 +601,19 @@ _ = Path("ward_chart.html").write_text(
 )
 
 # Display chart inside dashboard
+from IPython.display import IFrame, display
+import base64
+
+encoded_html = base64.b64encode(
+    ward_html.encode("utf-8")
+).decode("ascii")
+
 display(IFrame(
-    src="ward_chart.html",
+    src="data:text/html;base64," + encoded_html,
     width="100%",
     height=640
 ))
+
 ```
 
 ## Row
