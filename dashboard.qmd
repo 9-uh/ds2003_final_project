@@ -308,6 +308,320 @@ The heatmap allows us to broadly assess crime trends and clusters by season, cal
 *Note: Reflects reported incidents in Chicago only; calendar dates without occurrences or invalid month/day pairs (such as Feb 30) appear blank.*
 :::
 
+## Row
+### {width="75%"}
+```{python} 
+#| title: "Domestic Violence Events by Special Occasions/Holidays (2001–2025)"
+
+import json
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from IPython.display import HTML, display
+
+dom_hol = holiday_df[holiday_df["domestic"] == True].copy()
+
+hol_years = [int(y) for y in sorted(holiday_df["year"].unique())]
+hol_events = sorted(holiday_df["event_label"].unique())
+dom_types = sorted(dom_hol["primary_type"].unique())
+
+type_year_avg = (
+    dom_hol.groupby(["year", "primary_type"], as_index=False)["avg_daily_count_that_year"]
+    .first()
+)
+
+full_hol = pd.MultiIndex.from_product(
+    [hol_years, hol_events, dom_types],
+    names=["year", "event_label", "primary_type"],
+).to_frame(index=False)
+
+full_hol = full_hol.merge(
+    dom_hol[["year", "event_label", "primary_type", "incident_count"]],
+    on=["year", "event_label", "primary_type"],
+    how="left",
+)
+full_hol["incident_count"] = full_hol["incident_count"].fillna(0.0)
+full_hol = full_hol.merge(type_year_avg, on=["year", "primary_type"], how="left")
+full_hol["avg_daily_count_that_year"] = full_hol["avg_daily_count_that_year"].fillna(0.0)
+
+
+def compute_holiday_view(ctype, yr_key):
+    if ctype == "ALL":
+        sub = full_hol.copy()
+    else:
+        sub = full_hol[full_hol["primary_type"] == ctype].copy()
+
+    yr_agg = (
+        sub.groupby(["year", "event_label"], as_index=False)
+        .agg(
+            incidents=("incident_count", "sum"),
+            avg_daily=("avg_daily_count_that_year", "sum"),
+        )
+    )
+
+    if yr_key == "All Years":
+        out = (
+            yr_agg.groupby("event_label", as_index=False)
+            .agg(
+                incidents=("incidents", "mean"),
+                avg_daily=("avg_daily", "mean"),
+            )
+        )
+        is_all = True
+    else:
+        out = yr_agg[yr_agg["year"] == int(yr_key)].copy()
+        is_all = False
+
+    out["pct_diff"] = np.where(
+        out["avg_daily"] > 0,
+        ((out["incidents"] / out["avg_daily"]) - 1.0) * 100.0,
+        0.0,
+    )
+    out["ratio"] = np.where(
+        out["avg_daily"] > 0,
+        out["incidents"] / out["avg_daily"],
+        0.0,
+    )
+    out = out.sort_values("pct_diff", ascending=True).reset_index(drop=True)
+
+    base_vals = [100.0 if v >= 0 else -100.0 for v in out["pct_diff"]]
+
+    return {
+        "events": out["event_label"].tolist(),
+        "pct_diff": [round(float(v), 1) for v in out["pct_diff"]],
+        "base_x": base_vals,
+        "ratio": [round(float(r), 2) for r in out["ratio"]],
+        "incidents": [round(float(c), 1) if is_all else int(round(c)) for c in out["incidents"]],
+        "avg_daily": [round(float(a), 2) for a in out["avg_daily"]],
+        "colors": [ORANGE if v >= 0 else BLUE for v in out["pct_diff"]],
+        "text_labels": [f"{v:+.1f}%" for v in out["pct_diff"]],
+    }
+
+
+crime_options = ["ALL"] + dom_types
+year_keys = ["All Years"] + [str(y) for y in hol_years]
+
+hol_lookup = {
+    ct: {yk: compute_holiday_view(ct, yk) for yk in year_keys}
+    for ct in crime_options
+}
+
+init_ct = "ALL"
+init_yk = "All Years"
+init_d = hol_lookup[init_ct][init_yk]
+
+fig_hol = go.Figure()
+
+_ = fig_hol.add_trace(
+    go.Bar(
+        name="HolidayDivBaseline",
+        x=init_d["base_x"],
+        y=init_d["events"],
+        orientation="h",
+        width=0.72,
+        marker=dict(
+            color="rgba(148, 163, 184, 0.25)",
+            line=dict(color=DARK_GREY, width=1),
+        ),
+        customdata=list(zip(init_d["avg_daily"], init_d["incidents"])),
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Normal Daily Avg: <b>%{customdata[0]:.2f}</b> incidents/day (0% baseline)<br>"
+            "Holiday Incidents: %{customdata[1]}<extra></extra>"
+        ),
+    )
+)
+
+_ = fig_hol.add_trace(
+    go.Bar(
+        name="HolidayDivRate",
+        x=init_d["pct_diff"],
+        y=init_d["events"],
+        orientation="h",
+        width=0.46,
+        text=init_d["text_labels"],
+        textposition="outside",
+        cliponaxis=False,
+        marker=dict(color=init_d["colors"]),
+        customdata=list(zip(init_d["ratio"], init_d["incidents"], init_d["avg_daily"])),
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Vs. Normal Day: <b>%{x:+.1f}%</b> (%{customdata[0]:.2f}x)<br>"
+            "Holiday Incidents: %{customdata[1]}<br>"
+            "Normal Daily Avg: %{customdata[2]:.2f}<extra></extra>"
+        ),
+    )
+)
+
+hol_steps = []
+for yk in year_keys:
+    d = hol_lookup[init_ct][yk]
+    hol_steps.append(
+        dict(
+            method="update",
+            args=[
+                {
+                    "x": [d["base_x"], d["pct_diff"]],
+                    "y": [d["events"], d["events"]],
+                    "text": [None, d["text_labels"]],
+                    "marker.color": ["rgba(148, 163, 184, 0.25)", d["colors"]],
+                    "customdata": [
+                        list(zip(d["avg_daily"], d["incidents"])),
+                        list(zip(d["ratio"], d["incidents"], d["avg_daily"])),
+                    ],
+                },
+                {
+                    "title.text": f"Domestic Holiday Deviation vs. Daily Avg ({init_ct} | {yk})",
+                    "sliders[0].currentvalue.prefix": f"Year: {yk}",
+                },
+            ],
+            label="",
+        )
+    )
+
+_ = fig_hol.update_layout(
+    barmode="overlay",
+    template="plotly_white",
+    paper_bgcolor="white",
+    plot_bgcolor="white",
+    title=dict(
+        text=f"Domestic Holiday Deviation vs. Daily Avg ({init_ct} | {init_yk})",
+        x=0.02,
+        y=0.97,
+        font=dict(size=16, color="#0F172A"),
+    ),
+    xaxis=dict(
+        title="% Above / Below Normal Daily Average (0% = Typical Day)",
+        ticksuffix="%",
+        zeroline=True,
+        zerolinecolor=SLATE,
+        zerolinewidth=2,
+        gridcolor="#E2E8F0",
+    ),
+    yaxis=dict(
+        title="",
+        automargin=True,
+        tickfont=dict(size=12, color="#0F172A"),
+    ),
+    showlegend=False,
+    height=580,
+    margin=dict(t=80, b=110, l=150, r=65),
+    sliders=[
+        dict(
+            active=0,
+            currentvalue=dict(
+                prefix=f"Year: {init_yk}",
+                visible=True,
+                xanchor="left",
+                font=dict(size=13, color="#0F172A"),
+            ),
+            pad=dict(t=28, b=8),
+            len=0.94,
+            x=0.02,
+            steps=hol_steps,
+        )
+    ],
+)
+
+hol_options_html = "\n".join(
+    f'<option value="{ct}" {"selected" if ct == init_ct else ""}>'
+    f'{"All Domestic Crimes" if ct == "ALL" else ct}</option>'
+    for ct in crime_options
+)
+
+HOL_DROPDOWN_HTML = f"""
+<div style="display:flex; justify-content:flex-end; align-items:center; gap:10px; width:100%; box-sizing:border-box; margin:4px 0 8px 0;">
+  <label for="hol-dom-crime-select" style="font-size:13px; font-weight:600; color:#0F172A;">
+    Domestic Crime Type:
+  </label>
+  <select id="hol-dom-crime-select" style="
+    min-width: 250px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: #0F172A;
+    background-color: #F8FAFC;
+    border: 1.5px solid #334155;
+    border-radius: 6px;
+    cursor: pointer;
+  ">
+    {hol_options_html}
+  </select>
+</div>
+<script>
+(function () {{
+  const HOL_DATA = {json.dumps(hol_lookup)};
+  const YEAR_KEYS = {json.dumps(year_keys)};
+  const sel = document.getElementById("hol-dom-crime-select");
+
+  function findHolPlot(cb, tries) {{
+    for (const gd of document.querySelectorAll(".js-plotly-plot")) {{
+      if (gd.data && gd.data[0] && gd.data[0].name === "HolidayDivBaseline") return cb(gd);
+    }}
+    if ((tries || 0) < 80) setTimeout(() => findHolPlot(cb, (tries || 0) + 1), 250);
+  }}
+
+  function applyHolView(gd, ct, yk) {{
+    const d = HOL_DATA[ct][yk];
+    const lbl = ct === "ALL" ? "All Domestic Crimes" : ct;
+    Plotly.restyle(gd, {{
+      x: [d.base_x, d.pct_diff],
+      y: [d.events, d.events],
+      text: [null, d.text_labels],
+      "marker.color": ["rgba(148, 163, 184, 0.25)", d.colors],
+      customdata: [
+        d.avg_daily.map((a, idx) => [a, d.incidents[idx]]),
+        d.ratio.map((r, idx) => [r, d.incidents[idx], d.avg_daily[idx]])
+      ]
+    }}, [0, 1]);
+    Plotly.relayout(gd, {{
+      "title.text": `Domestic Holiday Deviation vs. Daily Avg (${{lbl}} | ${{yk}})`,
+      "sliders[0].currentvalue.prefix": `Year: ${{yk}}`
+    }});
+  }}
+
+  function syncHolPlot(gd) {{
+    sel.addEventListener("change", () => {{
+      const activeIdx = (gd.layout && gd.layout.sliders && gd.layout.sliders[0])
+        ? gd.layout.sliders[0].active
+        : 0;
+      const yk = YEAR_KEYS[activeIdx] ?? "All Years";
+      applyHolView(gd, sel.value, yk);
+    }});
+
+    gd.on("plotly_sliderchange", (ev) => {{
+      const yk = YEAR_KEYS[ev.slider.active] ?? "All Years";
+      applyHolView(gd, sel.value, yk);
+    }});
+  }}
+
+  findHolPlot(syncHolPlot);
+}})();
+</script>
+"""
+display(HTML(HOL_DROPDOWN_HTML))
+fig_hol
+
+```
+
+### {width="25%"}
+::: {.card}
+#### **Super Bowl Sunday as Highest Occurrence of Domestic Violence: Debunked**
+
+This diverging bar chart compares holiday domestic violence rates against the normal daily average and percent deviation from a typical day to a holiday.
+
+- Use the slider to adjust the year (2001–2025) or view the 25-year average.
+- Filter by domestic violence crime type using the drop-down menu.
+- Hover over a specific bar to view the exact holiday, percent difference, and reported incident count.
+
+**What Stood Out**
+
+- **Super Bowl Myth (Somewhat) Debunked:** While Super Bowl Sunday still tends to see a decent uptick in violence, it is far from the day with the highest incidents of domestic violence.  
+- **Continued New Year's Day streak** Late-night celebrations involving heavy drinking on New Years Eve and delayed reporting until the next day may help to explain the spike. 
+- **"Eve" vs. "Day" contrast:** Eve's tend to be low, with rates often spiking on the following day. In future research, comparing data by clusters around a focus time would be helpful.
+- **Halloween is in the clear:** October 31 reports fewer domestic incidents than a normal day in most years, countering common assumptions about Halloween night.
+
+:::
+
 # Neighborhoods
 
 # Arrest Outcomes
