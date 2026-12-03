@@ -78,6 +78,235 @@ This dataset only captures reported incidents, thus unreported or undiscovered c
 # Macro Trends
 
 # Calendar & Holidays
+## Row
+
+### {width="68%"}
+```{python}
+import json
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from IPython.display import HTML, display
+
+cal = calendar_df.copy()
+dt = pd.to_datetime(cal["date"])
+cal["month"] = dt.dt.month
+cal["day"] = dt.dt.day
+
+years = sorted(cal["year"].unique())
+crime_types = sorted(cal["primary_type"].unique())
+months_labels = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+]
+days_labels = list(range(1, 32))
+
+agg = cal.groupby(["primary_type", "year", "day", "month"], as_index=False)[
+    "crime_count"
+].mean()
+
+
+def make_z(ctype, yr):
+    sub = agg[(agg["primary_type"] == ctype) & (agg["year"] == yr)]
+    piv = sub.pivot(index="day", columns="month", values="crime_count").reindex(
+        index=days_labels, columns=range(1, 13)
+    )
+    return np.round(piv.values, 1).tolist()
+
+
+init_type = "ALL" if "ALL" in crime_types else crime_types[0]
+init_yr = years[-1]
+
+# Precompute z-grids for fast client-side switching across crime_type + year
+grids = {
+    ct: {str(yr): make_z(ct, yr) for yr in years}
+    for ct in crime_types
+}
+
+fig = go.Figure(
+    go.Heatmap(
+        name="DailyHeatmap",
+        x=months_labels,
+        y=days_labels,
+        z=grids[init_type][str(init_yr)],
+        colorscale="Magma",
+        reversescale=True,
+        colorbar=dict(
+            title=dict(text="Reported Crimes", side="right"),
+            len=0.86,
+            y=0.48,
+            x=1.02,
+        ),
+        hovertemplate="Month: %{x}<br>Day: %{y}<br>Crimes Reported: %{z}<extra></extra>",
+    )
+)
+
+season_lines = [
+    dict(
+        type="line",
+        x0=x,
+        x1=x,
+        y0=0.5,
+        y1=31.5,
+        line=dict(color="black", dash="dash", width=1.5),
+    )
+    for x in [1.5, 4.5, 7.5, 10.5]
+]
+
+seasons = [
+    (0.5, "Winter"),
+    (3.0, "Spring"),
+    (6.0, "Summer"),
+    (9.0, "Fall"),
+    (11.0, "Winter"),
+]
+season_annotations = [
+    dict(
+        x=x_pos,
+        y=1.02,
+        xref="x",
+        yref="paper",
+        text=label,
+        showarrow=False,
+        font=dict(size=11),
+    )
+    for x_pos, label in seasons
+]
+
+sliders = [
+    dict(
+        active=years.index(init_yr),
+        currentvalue=dict(
+            prefix=f"Year: {init_yr}",
+            visible=True,
+            xanchor="left",
+            font=dict(size=13, color="#0F172A"),
+        ),
+        pad=dict(t=25, b=5),
+        len=0.88,
+        x=0.08,
+        xanchor="left",
+        y=-0.13,
+        steps=[
+            dict(
+                method="update",
+                args=[
+                    {"z": [make_z(init_type, yr)]},
+                    {"title.text": f"Daily Crime Heatmap ({init_type}, {yr})"},
+                ],
+                label="",
+            )
+            for yr in years
+        ],
+    )
+]
+
+fig.update_layout(
+    title=dict(text=f"Daily Crime Heatmap ({init_type}, {init_yr})", x=0.08, y=0.98),
+    autosize=False,
+    width=820,
+    height=780,
+    xaxis=dict(
+        title="Month",
+        domain=[0.08, 0.96],
+    ),
+    yaxis=dict(
+        title="Day of Month",
+        domain=[0.0, 0.96],
+        range=[31.5, 0.5],
+        dtick=1,
+        tick0=1,
+        tickfont=dict(size=10),
+    ),
+    shapes=season_lines,
+    annotations=season_annotations,
+    sliders=sliders,
+    margin=dict(t=95, b=115, l=45, r=85),
+)
+
+options_html = "\n".join(
+    f'<option value="{ct}" {"selected" if ct == init_type else ""}>{ct}</option>'
+    for ct in crime_types
+)
+
+DROPDOWN_HTML = f"""
+<div style="display:flex; justify-content:flex-end; align-items:center; gap:10px; width:100%; box-sizing:border-box; margin:4px 0 8px 0;">
+  <label for="cal-crime-select" style="font-size:13px; font-weight:600; color:#0F172A;">
+    Crime Type:
+  </label>
+  <select id="cal-crime-select" style="
+    min-width: 240px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: #0F172A;
+    background-color: #F8FAFC;
+    border: 1.5px solid #334155;
+    border-radius: 6px;
+    cursor: pointer;
+  ">
+    {options_html}
+  </select>
+</div>
+<script>
+(function () {{
+  const GRIDS = {json.dumps(grids)};
+  const YEARS = {json.dumps([int(y) for y in years])};
+  const INIT_YR = {int(init_yr)};
+  const sel = document.getElementById("cal-crime-select");
+
+  function findHeatmapPlot(cb, tries) {{
+    for (const gd of document.querySelectorAll(".js-plotly-plot")) {{
+      if (gd.data && gd.data[0] && gd.data[0].name === "DailyHeatmap") return cb(gd);
+    }}
+    if ((tries || 0) < 80) setTimeout(() => findHeatmapPlot(cb, (tries || 0) + 1), 250);
+  }}
+
+  function syncDropdown(gd) {{
+    sel.addEventListener("change", () => {{
+      const ct = sel.value;
+      const activeIdx = (gd.layout && gd.layout.sliders && gd.layout.sliders[0])
+        ? gd.layout.sliders[0].active
+        : YEARS.indexOf(INIT_YR);
+      const yr = YEARS[activeIdx] ?? INIT_YR;
+      Plotly.restyle(gd, {{ z: [GRIDS[ct][String(yr)]] }}, [0]);
+      Plotly.relayout(gd, {{ "title.text": `Daily Crime Heatmap (${{ct}}, ${{yr}})` }});
+    }});
+
+    gd.on("plotly_sliderchange", (ev) => {{
+      const ct = sel.value;
+      const yr = YEARS[ev.slider.active] ?? INIT_YR;
+      Plotly.restyle(gd, {{ z: [GRIDS[ct][String(yr)]] }}, [0]);
+      Plotly.relayout(gd, {{
+        "title.text": `Daily Crime Heatmap (${{ct}}, ${{yr}})`,
+        "sliders[0].currentvalue.prefix": `Year: ${{yr}}`
+      }});
+    }});
+  }}
+
+  findHeatmapPlot(syncDropdown);
+}})();
+</script>
+"""
+display(HTML(DROPDOWN_HTML))
+```
+
+### {width="32%"}
+::: {.card}
+#### **How do major calendar events, holidays, and seasons influence the frequency of specific crime types in Chicago?**
+The heatmap allows us to broadly assess crime trends and clusters by season, calendar dates, and year.
+
+- Use the slider to adjust the year (2001–2025).
+- Filter by crime type using the drop-down menu.
+- Hover over a specific cell to view the exact month, day, and reported crime count for that selection.
+
+**What Stood Out**
+
+- **New Year's Day spikes:** January 1 regularly shows elevated crime counts, which can reflect both New Year's celebrations and delayed reporting from New Year's Eve incidents.
+- **2020 drop:** 2020 shows an exceptionally low daily crime volume compared to surrounding years amid pandemic-related shifts in mobility and activity.
+- **Summer surge:** Crime generally ramps up in warmer months—often linked to longer daylight hours, more outdoor gatherings, substance use, and heat-related friction—though patterns can shift when filtering to individual crime types.
+
+*Note: Reflects reported incidents in Chicago only; calendar dates without occurrences or invalid month/day pairs (such as Feb 30) appear blank.*
+:::
 
 # Neighborhoods
 
