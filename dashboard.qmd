@@ -607,3 +607,15 @@ display(IFrame(
     height=640
 ))
 ```
+
+## Row
+
+### Key Takeaways: Liquor Licenses and Public Disturbances
+
+- **Limited positive relationship:** Wards with more liquor licenses tend to experience somewhat more late-night public disturbances, but the relationship is relatively weak.
+
+- **Variation among high-density wards:** Wards in the top 25% of liquor license counts experience varying levels of public disturbances.
+
+- **Liquor licenses alone do not explain disturbances:** Several wards with fewer liquor licenses experience similar disturbance levels to wards with significantly more licenses.
+
+- **Other factors may play a role:** Population density, nightlife activity, and neighborhood characteristics may also contribute to public disturbances.
