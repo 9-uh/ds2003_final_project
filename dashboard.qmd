@@ -403,3 +403,207 @@ fig
 * **High-volume property crimes rarely end in an arrest:** Property offenses account for over half of all reported incidents (4.28M), yet only **12.1%** lead to an arrest—dropping as low as **5.7%** for **Burglary**, **6.5%** for **Criminal Damage**, and **7.5%** for **Motor Vehicle Theft**, where suspects are rarely on scene when police arrive.
 * **The Domestic vs. Non-Domestic gap flips when you filter by category:** Across all 32 crime types combined, non-domestic incidents appear more likely to end in an arrest (**26.4% vs. 19.2%**). However, that overall gap is heavily skewed by proactive "Other" crimes like Narcotics (99.4% arrest rate, >99.9% non-domestic). Click **"Only violent"** in the filter above to see the pattern reverse: for violent crimes, **domestic incidents have a higher arrest rate than non-domestic ones (22.0% vs. 18.3%)**.
 :::
+
+# Ward Disturbances
+
+## Row
+
+```{python} 
+#| echo: false
+#| output: true
+
+import pandas as pd
+import plotly.express as px
+from IPython.display import IFrame, display
+from pathlib import Path
+import json
+import html
+
+df = pd.read_csv("data/ward_liquor_disturbances_summary.csv")
+
+# Create scatter plot
+fig = px.scatter(
+    df,
+    x="Liquor_License_Count",
+    y="Late_Night_Disturbances",
+    color="Area_Type",
+    hover_name="WARD",
+    custom_data=["WARD"],
+    labels={
+        "Liquor_License_Count": "Total Liquor Licenses",
+        "Late_Night_Disturbances": "Public Disturbances",
+        "Area_Type": "Area Type"
+    }
+)
+
+_ = fig.update_traces(
+    marker=dict(size=9),
+    hovertemplate=(
+        "Ward %{customdata[0]}<br>"
+        "Liquor Licenses: %{x}<br>"
+        "Public Disturbances: %{y}"
+        "<extra></extra>"
+    )
+)
+
+_ = fig.update_layout(
+    template="plotly_white",
+    autosize=True,
+    height=460,
+    showlegend=False,
+    margin=dict(t=20, b=65, l=65, r=25),
+    xaxis=dict(
+        range=[0, df["Liquor_License_Count"].max() * 1.08]
+    ),
+    yaxis=dict(
+        range=[
+            df["Late_Night_Disturbances"].min() - 2,
+            df["Late_Night_Disturbances"].max() + 2
+        ]
+    )
+)
+
+# Store original data for filtering
+original = [
+    {
+        "x": list(map(float, trace.x)),
+        "y": list(map(float, trace.y)),
+        "wards": [str(row[0]) for row in trace.customdata]
+    }
+    for trace in fig.data
+]
+
+# Create ward dropdown
+options = '<option value="all">All Wards</option>'
+
+for ward in sorted(df["WARD"].dropna().unique()):
+    w = html.escape(str(ward), quote=True)
+    options += f'<option value="{w}">Ward {w}</option>'
+
+# Create HTML legend
+legend = ""
+
+for trace in fig.data:
+    legend += f"""
+    <span style="margin:8px; display:inline-block;">
+        <span style="color:{trace.marker.color};
+                     font-size:20px;">●</span>
+        {html.escape(str(trace.name))}
+    </span>
+    """
+
+# Convert Plotly figure to HTML
+plot_html = fig.to_html(
+    full_html=False,
+    include_plotlyjs=True,
+    div_id="ward-scatter",
+    config={
+        "responsive": True,
+        "displaylogo": False
+    }
+)
+
+# Build standalone interactive chart
+ward_html = f"""
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <style>
+        body {{
+            margin: 0;
+            padding: 15px;
+            font-family: Arial, sans-serif;
+            color: #2c3e50;
+            background: white;
+        }}
+
+        select {{
+            width: 180px;
+            padding: 8px;
+            margin-left: 10px;
+            border-radius: 5px;
+            border: 1px solid #aaa;
+            font-size: 14px;
+            background: white;
+        }}
+    </style>
+</head>
+
+<body>
+
+    <div style="margin-bottom:18px;">
+        <label for="ward-filter">
+            <strong>Select Ward:</strong>
+        </label>
+
+        <select id="ward-filter">
+            {options}
+        </select>
+    </div>
+
+    <div style="text-align:center;
+                font-size:15px;
+                margin-bottom:10px;">
+        Relationship Between Liquor Licenses
+        and Late-Night Public Disturbances
+    </div>
+
+    {plot_html}
+
+    <div style="text-align:center; padding:10px;">
+        {legend}
+    </div>
+
+    <script>
+    const original = {json.dumps(original)};
+    const dropdown = document.getElementById("ward-filter");
+    const graph = document.getElementById("ward-scatter");
+
+    dropdown.addEventListener("change", function() {{
+        const selected = this.value;
+
+        const filtered = original.map(trace => {{
+            const indices = trace.wards
+                .map((ward, i) => i)
+                .filter(i =>
+                    selected === "all" ||
+                    trace.wards[i] === selected
+                );
+
+            return {{
+                x: indices.map(i => trace.x[i]),
+                y: indices.map(i => trace.y[i]),
+                customdata: indices.map(
+                    i => [trace.wards[i]]
+                )
+            }};
+        }});
+
+        Plotly.restyle(graph, {{
+            x: filtered.map(t => t.x),
+            y: filtered.map(t => t.y),
+            customdata: filtered.map(t => t.customdata)
+        }});
+    }});
+    </script>
+
+</body>
+</html>
+"""
+
+# Save standalone chart
+_ = Path("ward_chart.html").write_text(
+    ward_html,
+    encoding="utf-8"
+)
+
+# Display chart inside dashboard
+display(IFrame(
+    src="ward_chart.html",
+    width="100%",
+    height=640
+))
+```
