@@ -57,28 +57,81 @@ ward_df = pd.read_csv("data/interactive_ward_disturbances.csv")
 
 # About
 
-## Row
-::: {.card title="About this Dashboard"}
-**Exploring 25 years of crime in Chicago:**\
-Crime patterns are rarely random. They shift with the seasons, spike around major calendar events, cluster in specific neighborhoods, and lead to very different police outcomes depending on the incident. This dashboard explores reported crime across Chicago from **2001 to 2025** to uncover when, where, and how those patterns emerge.
+## Row {height="165px"}
 
-**The Dataset:**\
-All visualizations are built from the Chicago Police Department's **CLEAR** (Citizen Law Enforcement Analysis and Reporting) system. Each row represents a single reported incident, with exact street addresses generalized to the block level for privacy. Key variables include incident date and time, primary crime type, location description, ward, community area, domestic status, and whether an arrest was made. Here is the link to the dataset: [Chicago Data Portal](https://data.cityofchicago.org/Public-Safety/Crimes-2001-to-Present/ijzp-q8t2/about_data).
+```{python}
+#| content: valuebox
+#| title: "Reported Incidents (2001–2025)"
+total_incidents = arrest_df["incident_count"].sum()
+dict(icon="shield-exclamation", color="#DCE8F5", value=f"{total_incidents / 1e6:.2f}M")
+```
 
-**Our Research Questions:**\
-1. *Macro Trends:* How has overall crime volume changed over time and across seasons?\
-2. *Calendar & Holidays:* How do major holiday and calendar events influence the frequency of specific crime types?\
-3. *Neighborhoods & Locations:* How do local factors relate to public disturbances and neighborhood crime spikes?\
-4. *Arrest Outcomes:* What incident characteristics impact the likelihood of a police arrest?\
+```{python}
+#| content: valuebox
+#| title: "Summer vs. Winter Volume"
+season_tot = monthly_df.groupby("season")["crime_count"].sum()
+summer_lift = (season_tot["Summer"] - season_tot["Winter"]) / season_tot["Winter"] * 100
+dict(icon="sun", color="#DCE8F5", value=f"+{summer_lift:.1f}%")
+```
 
-**Important Limitations:**\
-This dataset only captures reported incidents, thus unreported or undiscovered crimes are not represented. Additionally, findings are specific to Chicago and cannot be generalized to nationwide crime trends.
+```{python}
+#| content: valuebox
+#| title: "Crimes End in an Arrest"
+dict(icon="check-circle", color="#DCE8F5", value="1 in 4")
+```
+
+## Row {.flow}
+
+::: {.card title="About This Dashboard — Zooming In: From Decades to Outcomes"}
+Crime patterns in a major city are rarely random, and citywide totals only tell part of the story. This dashboard explores **25 years of reported crime in Chicago (2001–2025)** by progressively zooming in—moving from long-term seasonal rhythms, down to specific holidays and local ward environments, and finally to what determines whether an individual incident ends in an arrest.
+
+**The Dataset:** All visualizations are built from the Chicago Police Department's **CLEAR** (Citizen Law Enforcement Analysis and Reporting) system via the [Chicago Data Portal](https://data.cityofchicago.org/Public-Safety/Crimes-2001-to-Present/ijzp-q8t2/about_data). Each record represents a single reported incident with exact street addresses generalized to the block level for privacy, capturing date/time, primary crime type, location, ward, community area, domestic status, and arrest outcome.
+
+**Important Limitations:** This dataset captures only **reported** incidents—unreported or undiscovered crimes ("the dark figure of crime") are not represented. Findings are specific to Chicago and should not be generalized to nationwide crime trends.
+:::
+
+## Row {.flow}
+
+::: {.card title="1. Macro Trends — The 25-Year Baseline"}
+*How has overall crime volume changed over time and across seasons?*
+
+**Start wide:** Track how monthly crime volume shifts across 25 years and see why summer consistently outpaces winter (+22.9% more reported incidents overall).
+
+**[Explore Macro Trends →](#macro-trends){.tab-jump}**
+:::
+
+::: {.card title="2. Calendar & Holidays — When Crime Spikes"}
+*How do major holidays and calendar events influence the frequency of specific crime types?*
+
+**Zoom into the calendar:** See how seasons and holidays disrupt daily baselines—and why **New Year's Day**, not Super Bowl Sunday, drives the sharpest surge in domestic incidents.
+
+**[Explore Calendar & Holidays →](#calendar-holidays){.tab-jump}**
+:::
+
+## Row {.flow}
+
+::: {.card title="3. Ward Disturbances — Local Context"}
+*How do local factors like liquor license density relate to late-night public disturbances?*
+
+**Zoom into neighborhoods:** Test whether wards with more liquor licenses actually see more late-night public disturbances, or if nightlife and local context tell a more complex story.
+
+**[Explore Ward Disturbances →](#ward-disturbances){.tab-jump}**
+:::
+
+::: {.card title="4. Arrest Outcomes — From Report to Arrest"}
+*What incident characteristics impact the likelihood of a police arrest?*
+
+**Zoom into individual incidents:** Discover why property crimes rarely end in an arrest (12.1%) and watch the domestic vs. non-domestic arrest gap flip when you filter to violent offenses.
+
+**[Explore Arrest Outcomes →](#arrest-outcomes){.tab-jump}**
 :::
 
 # Macro Trends
 
 ```{python}
 #| include: false
+import json
+from IPython.display import HTML, display
 
 month_names = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -89,14 +142,14 @@ monthly_df["year"] = pd.to_numeric(monthly_df["year"])
 monthly_df["month"] = pd.to_numeric(monthly_df["month"])
 monthly_df["crime_count"] = pd.to_numeric(monthly_df["crime_count"])
 
-years = sorted(monthly_df["year"].dropna().unique())
-latest_year = years[-1]
+macro_years = [int(y) for y in sorted(monthly_df["year"].dropna().unique())]
+latest_year = macro_years[-1]
 ```
 
-## Monthly Reported Crimes
+## Row {.flow}
 
 ```{python}
-#| echo: false
+#| title: "Monthly Reported Crimes in Chicago"
 
 monthly_totals = (
     monthly_df
@@ -105,16 +158,14 @@ monthly_totals = (
 )
 
 yearly_monthly_data = {}
-
-for year in years:
-    year_data = monthly_totals[
-        monthly_totals["year"] == year
-    ]
-
-    yearly_monthly_data[year] = (
+for year in macro_years:
+    year_data = monthly_totals[monthly_totals["year"] == year]
+    yearly_monthly_data[str(year)] = (
         year_data
         .set_index("month")["crime_count"]
         .reindex(range(1, 13), fill_value=0)
+        .astype(int)
+        .tolist()
     )
 
 fig1 = go.Figure()
@@ -122,131 +173,178 @@ fig1 = go.Figure()
 _ = fig1.add_trace(
     go.Scatter(
         x=month_names,
-        y=yearly_monthly_data[latest_year].values,
+        y=yearly_monthly_data[str(latest_year)],
         mode="lines+markers",
-        name="Reported Crimes"
+        name="Reported Crimes",
+        line=dict(color=BLUE, width=3),
+        marker=dict(size=7, color=BLUE),
+        hovertemplate="<b>%{x}</b><br>Reported Crimes: %{y:,.0f}<extra></extra>",
     )
 )
-
-year_buttons = []
-
-for year in years:
-    year_buttons.append(
-        dict(
-            label=str(year),
-            method="update",
-            args=[
-                {"y": [yearly_monthly_data[year].values.tolist()]},
-                {"title": f"Monthly Reported Crimes in Chicago — {year}"}
-            ]
-        )
-    )
 
 _ = fig1.update_layout(
-    title=f"Monthly Reported Crimes in Chicago — {latest_year}",
-    xaxis_title="Month",
-    yaxis_title="Number of Reported Crimes",
-    updatemenus=[
-        dict(
-            buttons=year_buttons,
-            direction="down",
-            x=1.02,
-            y=1
-        )
-    ],
+    meta="macro_monthly_total",
+    title=dict(text=f"Monthly Reported Crimes in Chicago — {latest_year}", x=0.02),
+    xaxis=dict(title="Month", showgrid=False),
+    yaxis=dict(title="Number of Reported Crimes", gridcolor="#E2E8F0", rangemode="tozero"),
     template="plotly_white",
-    hovermode="x unified"
+    paper_bgcolor="white",
+    plot_bgcolor="white",
+    height=440,
+    margin=dict(t=55, b=50, l=70, r=30),
 )
 
-fig1
+yr_opts_1 = "\n".join(
+    f'<option value="{y}" {"selected" if y == latest_year else ""}>{y}</option>'
+    for y in reversed(macro_years)
+)
 
+MACRO1_HTML = f"""
+<div style="display:flex; align-items:center; gap:10px; margin:4px 0 10px 0;">
+  <label for="macro-yr-1" style="font-size:14px; font-weight:600; color:#0F172A;">
+    Select Year:
+  </label>
+  <select id="macro-yr-1" style="
+    width: 130px; padding: 6px 10px; border-radius: 6px;
+    border: 1px solid #334155; font-size: 14px; color: #0F172A;
+    background: #F8FAFC; cursor: pointer;
+  ">
+    {yr_opts_1}
+  </select>
+</div>
+<script>
+(function () {{
+  const DATA = {json.dumps(yearly_monthly_data)};
+  const sel = document.getElementById("macro-yr-1");
+  function findPlot(cb, tries) {{
+    for (const gd of document.querySelectorAll(".js-plotly-plot")) {{
+      if (gd.layout && gd.layout.meta === "macro_monthly_total") return cb(gd);
+    }}
+    if ((tries || 0) < 80) setTimeout(() => findPlot(cb, (tries || 0) + 1), 250);
+  }}
+  findPlot(function (gd) {{
+    sel.addEventListener("change", function () {{
+      const yr = this.value;
+      Plotly.restyle(gd, {{ y: [DATA[yr]] }}, [0]);
+      Plotly.relayout(gd, {{ "title.text": "Monthly Reported Crimes in Chicago — " + yr }});
+    }});
+  }});
+}})();
+</script>
+"""
+display(HTML(MACRO1_HTML))
+fig1
 ```
 
-## Monthly Crimes by Type
+## Row {.flow}
 
 ```{python}
-#| echo: false
+#| title: "Monthly Crimes by Primary Type"
 
 type_monthly = (
     monthly_df
     .dropna(subset=["primary_type"])
-    .groupby(
-        ["year", "month", "primary_type"],
-        as_index=False
-    )["crime_count"]
+    .groupby(["year", "month", "primary_type"], as_index=False)["crime_count"]
     .sum()
 )
 
-crime_types = sorted(type_monthly["primary_type"].unique())
+# Sort crime types by total volume so the most common offenses sit at the top of the legend
+crime_types_sorted = (
+    type_monthly.groupby("primary_type")["crime_count"]
+    .sum()
+    .sort_values(ascending=False)
+    .index.tolist()
+)
 
 yearly_type_data = {}
-
-for year in years:
-    year_data = type_monthly[
-        type_monthly["year"] == year
-    ]
-
+for year in macro_years:
+    year_data = type_monthly[type_monthly["year"] == year]
     monthly_pivot = (
         year_data
-        .pivot(
-            index="month",
-            columns="primary_type",
-            values="crime_count"
-        )
-        .reindex(index=range(1, 13), columns=crime_types)
+        .pivot(index="month", columns="primary_type", values="crime_count")
+        .reindex(index=range(1, 13), columns=crime_types_sorted)
         .fillna(0)
     )
+    yearly_type_data[str(year)] = [
+        monthly_pivot[ct].astype(int).tolist() for ct in crime_types_sorted
+    ]
 
-    yearly_type_data[year] = monthly_pivot
+palette = px.colors.qualitative.Safe + px.colors.qualitative.D3 + px.colors.qualitative.Set2
 
 fig2 = go.Figure()
-
-for crime_type in crime_types:
+for idx, crime_type in enumerate(crime_types_sorted):
     _ = fig2.add_trace(
         go.Scatter(
             x=month_names,
-            y=yearly_type_data[latest_year][crime_type].values,
+            y=yearly_type_data[str(latest_year)][idx],
             mode="lines",
-            name=crime_type
-        )
-    )
-
-type_buttons = []
-
-for year in years:
-    new_y_values = [
-        yearly_type_data[year][crime_type].values.tolist()
-        for crime_type in crime_types
-    ]
-
-    type_buttons.append(
-        dict(
-            label=str(year),
-            method="update",
-            args=[
-                {"y": new_y_values},
-                {"title": f"Monthly Crimes by Type in Chicago — {year}"}
-            ]
+            name=crime_type.title(),
+            line=dict(color=palette[idx % len(palette)], width=2),
+            hovertemplate=f"<b>{crime_type.title()}</b><br>%{{x}}: %{{y:,.0f}}<extra></extra>",
         )
     )
 
 _ = fig2.update_layout(
-    title=f"Monthly Crimes by Type in Chicago — {latest_year}",
-    xaxis_title="Month",
-    yaxis_title="Number of Reported Crimes",
-    updatemenus=[
-        dict(
-            buttons=type_buttons,
-            direction="down",
-            x=1.02,
-            y=1
-        )
-    ],
-    legend_title="Crime Type",
+    meta="macro_monthly_type",
+    title=dict(text=f"Monthly Crimes by Type in Chicago — {latest_year}", x=0.02),
+    xaxis=dict(title="Month", showgrid=False),
+    yaxis=dict(title="Number of Reported Crimes", gridcolor="#E2E8F0"),
+    legend=dict(
+        title=dict(text="<b>Crime Type</b> (click to toggle)"),
+        orientation="v",
+        x=1.02,
+        xanchor="left",
+        y=1.0,
+        yanchor="top",
+        font=dict(size=12, color="#0F172A"),
+        tracegroupgap=2,
+    ),
     template="plotly_white",
-    hovermode="x unified"
+    paper_bgcolor="white",
+    plot_bgcolor="white",
+    height=540,
+    margin=dict(t=55, b=50, l=70, r=220),
 )
 
+yr_opts_2 = "\n".join(
+    f'<option value="{y}" {"selected" if y == latest_year else ""}>{y}</option>'
+    for y in reversed(macro_years)
+)
+
+MACRO2_HTML = f"""
+<div style="display:flex; align-items:center; gap:10px; margin:4px 0 10px 0;">
+  <label for="macro-yr-2" style="font-size:14px; font-weight:600; color:#0F172A;">
+    Select Year:
+  </label>
+  <select id="macro-yr-2" style="
+    width: 130px; padding: 6px 10px; border-radius: 6px;
+    border: 1px solid #334155; font-size: 14px; color: #0F172A;
+    background: #F8FAFC; cursor: pointer;
+  ">
+    {yr_opts_2}
+  </select>
+</div>
+<script>
+(function () {{
+  const DATA = {json.dumps(yearly_type_data)};
+  const sel = document.getElementById("macro-yr-2");
+  function findPlot(cb, tries) {{
+    for (const gd of document.querySelectorAll(".js-plotly-plot")) {{
+      if (gd.layout && gd.layout.meta === "macro_monthly_type") return cb(gd);
+    }}
+    if ((tries || 0) < 80) setTimeout(() => findPlot(cb, (tries || 0) + 1), 250);
+  }}
+  findPlot(function (gd) {{
+    sel.addEventListener("change", function () {{
+      const yr = this.value;
+      Plotly.restyle(gd, {{ y: DATA[yr] }});
+      Plotly.relayout(gd, {{ "title.text": "Monthly Crimes by Type in Chicago — " + yr }});
+    }});
+  }});
+}})();
+</script>
+"""
+display(HTML(MACRO2_HTML))
 fig2
 ```
 
@@ -259,10 +357,10 @@ fig2
 * **Different crime types may follow different monthly patterns:** Comparing individual crime categories can reveal whether certain offenses experience more noticeable monthly fluctuations than others.
 :::
 
-## Seasonal Crime Patterns
+## Row {.flow}
 
 ```{python}
-#| echo: false
+#| title: "Reported Crimes in Chicago by Season and Year"
 
 seasonal_totals = (
     monthly_df
@@ -274,11 +372,7 @@ season_order = ["Winter", "Spring", "Summer", "Fall"]
 
 seasonal_heatmap = (
     seasonal_totals
-    .pivot(
-        index="year",
-        columns="season",
-        values="crime_count"
-    )
+    .pivot(index="year", columns="season", values="crime_count")
     .reindex(columns=season_order)
     .fillna(0)
     .sort_index()
@@ -287,17 +381,16 @@ seasonal_heatmap = (
 fig3 = px.imshow(
     seasonal_heatmap,
     aspect="auto",
-    labels={
-        "x": "Season",
-        "y": "Year",
-        "color": "Reported Crimes"
-    },
+    labels={"x": "Season", "y": "Year", "color": "Reported Crimes"},
     title="Reported Crimes in Chicago by Season and Year",
-    color_continuous_scale="YlOrRd"
+    color_continuous_scale="YlOrRd",
 )
 
 _ = fig3.update_layout(
-    template="plotly_white"
+    template="plotly_white",
+    paper_bgcolor="white",
+    plot_bgcolor="white",
+    height=460,
 )
 
 fig3
@@ -850,13 +943,171 @@ This diverging bar chart compares holiday domestic violence rates against the no
 **What Stood Out**
 
 - **Super Bowl Myth (Somewhat) Debunked:** While Super Bowl Sunday still tends to see a decent uptick in violence, it is far from the day with the highest incidents of domestic violence.  
-- **Continued New Year's Day streak** Late-night celebrations involving heavy drinking on New Years Eve and delayed reporting until the next day may help to explain the spike. 
-- **"Eve" vs. "Day" contrast:** Eve's tend to be low, with rates often spiking on the following day. In future research, comparing data by clusters around a focus time would be helpful.
+- **Continued New Year's Day streak:** Late-night celebrations involving heavy drinking on New Year's Eve and delayed reporting until the next day may help to explain the spike. 
+- **"Eve" vs. "Day" contrast:** Eves tend to be low, with rates often spiking on the following day. In future research, comparing data by clusters around a focus time would be helpful.
 - **Halloween is in the clear:** October 31 reports fewer domestic incidents than a normal day in most years, countering common assumptions about Halloween night.
 
 :::
 
-# Neighborhoods
+# Ward Disturbances
+
+## Row {.flow}
+
+```{python}
+#| title: "Relationship Between Liquor Licenses and Late-Night Public Disturbances"
+import html
+import json
+import pandas as pd
+import plotly.express as px
+from IPython.display import HTML, display
+
+df = pd.read_csv("data/ward_liquor_disturbances_summary.csv")
+
+WARD_COLORS = ["#44AA99", "#AA4499", "#117733", "#CC6677", "#DDCC77"]
+
+fig = px.scatter(
+    df,
+    x="Liquor_License_Count",
+    y="Late_Night_Disturbances",
+    color="Area_Type",
+    color_discrete_sequence=WARD_COLORS,
+    hover_name="WARD",
+    custom_data=["WARD"],
+    labels={
+        "Liquor_License_Count": "Total Liquor Licenses",
+        "Late_Night_Disturbances": "Public Disturbances",
+        "Area_Type": "Area Type",
+    },
+)
+
+_ = fig.update_traces(
+    marker=dict(size=10),
+    hovertemplate=(
+        "<b>Ward %{customdata[0]}</b><br>"
+        "Liquor Licenses: %{x}<br>"
+        "Public Disturbances: %{y}"
+        "<extra></extra>"
+    ),
+)
+
+_ = fig.update_layout(
+    meta="ward_scatter",
+    template="plotly_white",
+    paper_bgcolor="white",
+    plot_bgcolor="white",
+    height=480,
+    legend=dict(
+        orientation="h",
+        x=0,
+        xanchor="left",
+        y=1.06,
+        yanchor="bottom",
+        title=dict(text="<b>Area Type</b>", side="top"),
+        font=dict(size=13, color="#0F172A"),
+        itemsizing="constant",
+        entrywidth=220,
+        entrywidthmode="pixels",
+    ),
+    margin=dict(t=90, b=65, l=65, r=30),
+    xaxis=dict(
+        range=[0, df["Liquor_License_Count"].max() * 1.08],
+        gridcolor="#E2E8F0",
+    ),
+    yaxis=dict(
+        range=[
+            df["Late_Night_Disturbances"].min() - 2,
+            df["Late_Night_Disturbances"].max() + 2,
+        ],
+        gridcolor="#E2E8F0",
+    ),
+)
+
+# Store original trace data for client-side ward filtering
+original = [
+    {
+        "x": list(map(float, trace.x)),
+        "y": list(map(float, trace.y)),
+        "wards": [str(row[0]) for row in trace.customdata],
+    }
+    for trace in fig.data
+]
+
+options = '<option value="all">All Wards</option>'
+for ward in sorted(df["WARD"].dropna().unique()):
+    w = html.escape(str(ward), quote=True)
+    options += f'<option value="{w}">Ward {w}</option>'
+
+WARD_WIDGET_HTML = f"""
+<div style="display:flex; align-items:center; gap:10px; margin:4px 0 10px 0;">
+  <label for="ward-filter" style="font-size:14px; font-weight:600; color:#0F172A;">
+    Select Ward:
+  </label>
+  <select id="ward-filter" style="
+    width: 190px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid #334155;
+    font-size: 14px;
+    color: #0F172A;
+    background: #F8FAFC;
+    cursor: pointer;
+  ">
+    {options}
+  </select>
+</div>
+<script>
+(function () {{
+  const ORIGINAL = {json.dumps(original)};
+  const dropdown = document.getElementById("ward-filter");
+
+  function findWardPlot(cb, tries) {{
+    for (const gd of document.querySelectorAll(".js-plotly-plot")) {{
+      if (gd.layout && gd.layout.meta === "ward_scatter") return cb(gd);
+    }}
+    if ((tries || 0) < 80) setTimeout(() => findWardPlot(cb, (tries || 0) + 1), 250);
+  }}
+
+  findWardPlot(function (gd) {{
+    const traceIndices = ORIGINAL.map((_, i) => i);
+    dropdown.addEventListener("change", function () {{
+      const selected = this.value;
+      const filtered = ORIGINAL.map(trace => {{
+        const indices = trace.wards
+          .map((_, i) => i)
+          .filter(i => selected === "all" || trace.wards[i] === selected);
+        return {{
+          x: indices.map(i => trace.x[i]),
+          y: indices.map(i => trace.y[i]),
+          customdata: indices.map(i => [trace.wards[i]]),
+        }};
+      }});
+      Plotly.restyle(
+        gd,
+        {{
+          x: filtered.map(t => t.x),
+          y: filtered.map(t => t.y),
+          customdata: filtered.map(t => t.customdata),
+        }},
+        traceIndices
+      );
+    }});
+  }});
+}})();
+</script>
+"""
+
+display(HTML(WARD_WIDGET_HTML))
+fig
+```
+
+## Row {height="260px"}
+
+::: {.card title="Key Takeaways: Liquor Licenses and Public Disturbances"}
+* **Limited positive relationship:** Wards with more liquor licenses tend to experience somewhat more late-night public disturbances, but the relationship is relatively weak.
+* **Variation among high-density wards:** Wards in the top 25% of liquor license counts experience varying levels of public disturbances.
+* **Liquor licenses alone do not explain disturbances:** Several wards with fewer liquor licenses experience similar disturbance levels to wards with significantly more licenses.
+* **Other factors may play a role:** Population density, nightlife activity, and neighborhood characteristics may also contribute to public disturbances.
+:::
 
 # Arrest Outcomes
 
@@ -1180,227 +1431,3 @@ fig
 * **High-volume property crimes rarely end in an arrest:** Property offenses account for over half of all reported incidents (4.28M), yet only **12.1%** lead to an arrest—dropping as low as **5.7%** for **Burglary**, **6.5%** for **Criminal Damage**, and **7.5%** for **Motor Vehicle Theft**, where suspects are rarely on scene when police arrive.
 * **The Domestic vs. Non-Domestic gap flips when you filter by category:** Across all 32 crime types combined, non-domestic incidents appear more likely to end in an arrest (**26.4% vs. 19.2%**). However, that overall gap is heavily skewed by proactive "Other" crimes like Narcotics (99.4% arrest rate, >99.9% non-domestic). Click **"Only violent"** in the filter above to see the pattern reverse: for violent crimes, **domestic incidents have a higher arrest rate than non-domestic ones (22.0% vs. 18.3%)**.
 :::
-
-# Ward Disturbances
-
-## Row
-
-```{python} 
-#| echo: false
-#| output: true
-
-import pandas as pd
-import plotly.express as px
-from IPython.display import IFrame, display
-from pathlib import Path
-import json
-import html
-
-df = pd.read_csv("data/ward_liquor_disturbances_summary.csv")
-
-# Create scatter plot
-fig = px.scatter(
-    df,
-    x="Liquor_License_Count",
-    y="Late_Night_Disturbances",
-    color="Area_Type",
-    hover_name="WARD",
-    custom_data=["WARD"],
-    labels={
-        "Liquor_License_Count": "Total Liquor Licenses",
-        "Late_Night_Disturbances": "Public Disturbances",
-        "Area_Type": "Area Type"
-    }
-)
-
-_ = fig.update_traces(
-    marker=dict(size=9),
-    hovertemplate=(
-        "Ward %{customdata[0]}<br>"
-        "Liquor Licenses: %{x}<br>"
-        "Public Disturbances: %{y}"
-        "<extra></extra>"
-    )
-)
-
-_ = fig.update_layout(
-    template="plotly_white",
-    autosize=True,
-    height=460,
-    showlegend=False,
-    margin=dict(t=20, b=65, l=65, r=25),
-    xaxis=dict(
-        range=[0, df["Liquor_License_Count"].max() * 1.08]
-    ),
-    yaxis=dict(
-        range=[
-            df["Late_Night_Disturbances"].min() - 2,
-            df["Late_Night_Disturbances"].max() + 2
-        ]
-    )
-)
-
-# Store original data for filtering
-original = [
-    {
-        "x": list(map(float, trace.x)),
-        "y": list(map(float, trace.y)),
-        "wards": [str(row[0]) for row in trace.customdata]
-    }
-    for trace in fig.data
-]
-
-# Create ward dropdown
-options = '<option value="all">All Wards</option>'
-
-for ward in sorted(df["WARD"].dropna().unique()):
-    w = html.escape(str(ward), quote=True)
-    options += f'<option value="{w}">Ward {w}</option>'
-
-# Create HTML legend
-legend = ""
-
-for trace in fig.data:
-    legend += f"""
-    <span style="margin:8px; display:inline-block;">
-        <span style="color:{trace.marker.color};
-                     font-size:20px;">●</span>
-        {html.escape(str(trace.name))}
-    </span>
-    """
-
-# Convert Plotly figure to HTML
-plot_html = fig.to_html(
-    full_html=False,
-    include_plotlyjs=True,
-    div_id="ward-scatter",
-    config={
-        "responsive": True,
-        "displaylogo": False
-    }
-)
-
-# Build standalone interactive chart
-ward_html = f"""
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1">
-    <style>
-        body {{
-            margin: 0;
-            padding: 15px;
-            font-family: Arial, sans-serif;
-            color: #2c3e50;
-            background: white;
-        }}
-
-        select {{
-            width: 180px;
-            padding: 8px;
-            margin-left: 10px;
-            border-radius: 5px;
-            border: 1px solid #aaa;
-            font-size: 14px;
-            background: white;
-        }}
-    </style>
-</head>
-
-<body>
-
-    <div style="margin-bottom:18px;">
-        <label for="ward-filter">
-            <strong>Select Ward:</strong>
-        </label>
-
-        <select id="ward-filter">
-            {options}
-        </select>
-    </div>
-
-    <div style="text-align:center;
-                font-size:15px;
-                margin-bottom:10px;">
-        Relationship Between Liquor Licenses
-        and Late-Night Public Disturbances
-    </div>
-
-    {plot_html}
-
-    <div style="text-align:center; padding:10px;">
-        {legend}
-    </div>
-
-    <script>
-    const original = {json.dumps(original)};
-    const dropdown = document.getElementById("ward-filter");
-    const graph = document.getElementById("ward-scatter");
-
-    dropdown.addEventListener("change", function() {{
-        const selected = this.value;
-
-        const filtered = original.map(trace => {{
-            const indices = trace.wards
-                .map((ward, i) => i)
-                .filter(i =>
-                    selected === "all" ||
-                    trace.wards[i] === selected
-                );
-
-            return {{
-                x: indices.map(i => trace.x[i]),
-                y: indices.map(i => trace.y[i]),
-                customdata: indices.map(
-                    i => [trace.wards[i]]
-                )
-            }};
-        }});
-
-        Plotly.restyle(graph, {{
-            x: filtered.map(t => t.x),
-            y: filtered.map(t => t.y),
-            customdata: filtered.map(t => t.customdata)
-        }});
-    }});
-    </script>
-
-</body>
-</html>
-"""
-
-# Save standalone chart
-_ = Path("ward_chart.html").write_text(
-    ward_html,
-    encoding="utf-8"
-)
-
-# Display chart inside dashboard
-from IPython.display import IFrame, display
-import base64
-
-encoded_html = base64.b64encode(
-    ward_html.encode("utf-8")
-).decode("ascii")
-
-display(IFrame(
-    src="data:text/html;base64," + encoded_html,
-    width="100%",
-    height=640
-))
-
-```
-
-## Row
-
-### Key Takeaways: Liquor Licenses and Public Disturbances
-
-- **Limited positive relationship:** Wards with more liquor licenses tend to experience somewhat more late-night public disturbances, but the relationship is relatively weak.
-
-- **Variation among high-density wards:** Wards in the top 25% of liquor license counts experience varying levels of public disturbances.
-
-- **Liquor licenses alone do not explain disturbances:** Several wards with fewer liquor licenses experience similar disturbance levels to wards with significantly more licenses.
-
-- **Other factors may play a role:** Population density, nightlife activity, and neighborhood characteristics may also contribute to public disturbances.
