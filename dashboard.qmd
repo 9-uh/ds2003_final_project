@@ -77,6 +77,240 @@ This dataset only captures reported incidents, thus unreported or undiscovered c
 
 # Macro Trends
 
+```{python}
+#| include: false
+
+month_names = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+]
+
+monthly_df["year"] = pd.to_numeric(monthly_df["year"])
+monthly_df["month"] = pd.to_numeric(monthly_df["month"])
+monthly_df["crime_count"] = pd.to_numeric(monthly_df["crime_count"])
+
+years = sorted(monthly_df["year"].dropna().unique())
+latest_year = years[-1]
+```
+
+## Monthly Reported Crimes
+
+```{python}
+#| echo: false
+
+monthly_totals = (
+    monthly_df
+    .groupby(["year", "month"], as_index=False)["crime_count"]
+    .sum()
+)
+
+yearly_monthly_data = {}
+
+for year in years:
+    year_data = monthly_totals[
+        monthly_totals["year"] == year
+    ]
+
+    yearly_monthly_data[year] = (
+        year_data
+        .set_index("month")["crime_count"]
+        .reindex(range(1, 13), fill_value=0)
+    )
+
+fig1 = go.Figure()
+
+_ = fig1.add_trace(
+    go.Scatter(
+        x=month_names,
+        y=yearly_monthly_data[latest_year].values,
+        mode="lines+markers",
+        name="Reported Crimes"
+    )
+)
+
+year_buttons = []
+
+for year in years:
+    year_buttons.append(
+        dict(
+            label=str(year),
+            method="update",
+            args=[
+                {"y": [yearly_monthly_data[year].values.tolist()]},
+                {"title": f"Monthly Reported Crimes in Chicago — {year}"}
+            ]
+        )
+    )
+
+_ = fig1.update_layout(
+    title=f"Monthly Reported Crimes in Chicago — {latest_year}",
+    xaxis_title="Month",
+    yaxis_title="Number of Reported Crimes",
+    updatemenus=[
+        dict(
+            buttons=year_buttons,
+            direction="down",
+            x=1.02,
+            y=1
+        )
+    ],
+    template="plotly_white",
+    hovermode="x unified"
+)
+
+fig1
+
+```
+
+## Monthly Crimes by Type
+
+```{python}
+#| echo: false
+
+type_monthly = (
+    monthly_df
+    .dropna(subset=["primary_type"])
+    .groupby(
+        ["year", "month", "primary_type"],
+        as_index=False
+    )["crime_count"]
+    .sum()
+)
+
+crime_types = sorted(type_monthly["primary_type"].unique())
+
+yearly_type_data = {}
+
+for year in years:
+    year_data = type_monthly[
+        type_monthly["year"] == year
+    ]
+
+    monthly_pivot = (
+        year_data
+        .pivot(
+            index="month",
+            columns="primary_type",
+            values="crime_count"
+        )
+        .reindex(index=range(1, 13), columns=crime_types)
+        .fillna(0)
+    )
+
+    yearly_type_data[year] = monthly_pivot
+
+fig2 = go.Figure()
+
+for crime_type in crime_types:
+    _ = fig2.add_trace(
+        go.Scatter(
+            x=month_names,
+            y=yearly_type_data[latest_year][crime_type].values,
+            mode="lines",
+            name=crime_type
+        )
+    )
+
+type_buttons = []
+
+for year in years:
+    new_y_values = [
+        yearly_type_data[year][crime_type].values.tolist()
+        for crime_type in crime_types
+    ]
+
+    type_buttons.append(
+        dict(
+            label=str(year),
+            method="update",
+            args=[
+                {"y": new_y_values},
+                {"title": f"Monthly Crimes by Type in Chicago — {year}"}
+            ]
+        )
+    )
+
+_ = fig2.update_layout(
+    title=f"Monthly Crimes by Type in Chicago — {latest_year}",
+    xaxis_title="Month",
+    yaxis_title="Number of Reported Crimes",
+    updatemenus=[
+        dict(
+            buttons=type_buttons,
+            direction="down",
+            x=1.02,
+            y=1
+        )
+    ],
+    legend_title="Crime Type",
+    template="plotly_white",
+    hovermode="x unified"
+)
+
+fig2
+```
+
+## Row {height="260px"}
+
+::: {.card title="Conclusion: How Do Crime Rates Change Throughout the Year?"}
+* **Crime levels fluctuate throughout the year:** Monthly reported crime totals are not necessarily consistent, with some months recording more incidents than others.
+* **Identify the highest and lowest months:** Use the year selector to compare monthly crime totals and identify which months experienced the most and fewest reported incidents.
+* **Look for recurring monthly patterns:** Comparing different years can help reveal whether certain months consistently experience higher or lower reported crime levels.
+* **Different crime types may follow different monthly patterns:** Comparing individual crime categories can reveal whether certain offenses experience more noticeable monthly fluctuations than others.
+:::
+
+## Seasonal Crime Patterns
+
+```{python}
+#| echo: false
+
+seasonal_totals = (
+    monthly_df
+    .groupby(["year", "season"], as_index=False)["crime_count"]
+    .sum()
+)
+
+season_order = ["Winter", "Spring", "Summer", "Fall"]
+
+seasonal_heatmap = (
+    seasonal_totals
+    .pivot(
+        index="year",
+        columns="season",
+        values="crime_count"
+    )
+    .reindex(columns=season_order)
+    .fillna(0)
+    .sort_index()
+)
+
+fig3 = px.imshow(
+    seasonal_heatmap,
+    aspect="auto",
+    labels={
+        "x": "Season",
+        "y": "Year",
+        "color": "Reported Crimes"
+    },
+    title="Reported Crimes in Chicago by Season and Year",
+    color_continuous_scale="YlOrRd"
+)
+
+_ = fig3.update_layout(
+    template="plotly_white"
+)
+
+fig3
+```
+
+## Row {height="260px"}
+
+::: {.card title="Conclusion: How Do Crime Patterns Differ Across Seasons?"}
+* **Seasonal differences reveal changes in reported crime:** Comparing Winter, Spring, Summer, and Fall helps identify which seasons experience relatively higher or lower crime totals.
+* **Patterns can be compared across multiple years:** The heatmap makes it easier to identify whether seasonal crime patterns remain consistent or change over time.
+* **Recurring patterns may reveal broader trends:** If the same seasons repeatedly show higher crime totals, this may suggest a seasonal pattern in reported crime across Chicago.
+:::
+
 # Calendar & Holidays
 ## Row
 
