@@ -90,6 +90,96 @@ Crime patterns in a major city are rarely random, and citywide totals only tell 
 **Important Limitations:** This dataset captures only **reported** incidents—unreported or undiscovered crimes ("the dark figure of crime") are not represented. Findings are specific to Chicago and should not be generalized to nationwide crime trends.
 :::
 
+## Row {height="340px"}
+
+```{python}
+#| title: "25-Year Overview: Annual Reported Crimes in Chicago (2001–2025)"
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mtick
+
+yr_tot = (
+    annual_df.groupby("year", as_index=False)["crime_count"]
+    .sum()
+    .sort_values("year")
+)
+
+peak_row = yr_tot.loc[yr_tot["crime_count"].idxmax()]
+low_row = yr_tot.loc[yr_tot["crime_count"].idxmin()]
+
+fig_static, ax = plt.subplots(figsize=(10, 2.8), dpi=140)
+fig_static.patch.set_facecolor("white")
+ax.set_facecolor("white")
+
+ax.plot(
+    yr_tot["year"],
+    yr_tot["crime_count"],
+    color=BLUE,
+    linewidth=2.5,
+    marker="o",
+    markersize=4,
+    zorder=3,
+)
+ax.fill_between(
+    yr_tot["year"],
+    yr_tot["crime_count"],
+    color="#DCE8F5",
+    alpha=0.45,
+    zorder=2,
+)
+
+# Highlight 2002 peak and 2021 low
+ax.scatter(
+    [peak_row["year"], low_row["year"]],
+    [peak_row["crime_count"], low_row["crime_count"]],
+    color=ORANGE,
+    s=50,
+    zorder=4,
+)
+ax.annotate(
+    f"Peak: {int(peak_row['year'])} ({peak_row['crime_count'] / 1e3:.1f}K)",
+    xy=(peak_row["year"], peak_row["crime_count"]),
+    xytext=(peak_row["year"] + 2.0, peak_row["crime_count"] + 42000),
+    fontsize=9.5,
+    fontweight="bold",
+    color=SLATE,
+    zorder=5,
+    arrowprops=dict(arrowstyle="->", color=SLATE, lw=1),
+)
+ax.annotate(
+    f"25-Year Low: {int(low_row['year'])} ({low_row['crime_count'] / 1e3:.1f}K)",
+    xy=(low_row["year"], low_row["crime_count"]),
+    xytext=(low_row["year"] - 5.5, low_row["crime_count"] - 65000),
+    fontsize=9.5,
+    fontweight="bold",
+    color=SLATE,
+    zorder=5,
+    arrowprops=dict(arrowstyle="->", color=SLATE, lw=1),
+)
+
+ax.set_title(
+    "Reported Crime Fell 51% Overall from 2001 to 2025, Dipping Sharply in 2020–2021",
+    loc="left",
+    fontsize=11,
+    fontweight="bold",
+    color="#0F172A",
+    pad=8,
+)
+ax.set_ylabel("Reported Incidents", fontsize=9.5, color=SLATE)
+ax.set_xlabel("")
+ax.set_ylim(0, 580000)
+ax.set_xticks(range(2001, 2026, 3))
+ax.yaxis.set_major_formatter(mtick.FuncFormatter(lambda x, _: f"{int(x/1e3)}K" if x > 0 else "0"))
+ax.grid(axis="y", color="#E2E8F0", linewidth=0.8, zorder=1)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+ax.spines["left"].set_color("#CBD5E1")
+ax.spines["bottom"].set_color("#CBD5E1")
+ax.tick_params(colors=SLATE, labelsize=9)
+
+plt.tight_layout()
+plt.show()
+```
+
 ## Row {.flow}
 
 ::: {.card title="1. Macro Trends — The 25-Year Baseline"}
